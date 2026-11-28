@@ -261,8 +261,12 @@ export default function EventsArchive() {
   const [tab, setTab] = useState(defaultTab);
   const [openCards, setOpenCards] = useState(() => new Set());
 
-  // Latest event first, whatever order they're written in src/data/events.js.
-  const list = [...(events.byTab[tab] ?? [])].sort((a, b) => dateValue(b.date) - dateValue(a.date));
+  // Past years: latest event first. Upcoming: soonest event first.
+  // Either way, the order they're written in src/data/events.js doesn't matter.
+  const soonestFirst = tab === "upcoming";
+  const list = [...(events.byTab[tab] ?? [])].sort((a, b) =>
+    soonestFirst ? dateValue(a.date) - dateValue(b.date) : dateValue(b.date) - dateValue(a.date),
+  );
 
   function toggle(key) {
     setOpenCards((prev) => {

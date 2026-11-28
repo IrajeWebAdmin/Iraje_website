@@ -1,12 +1,17 @@
-import EventsVideo from "@/components/Events/EventsVideo";
+import EventsHero from "@/components/Events/EventsHero";
+import EventsFeatured from "@/components/Events/EventsFeatured";
 import EventsArchive from "@/components/Events/EventsArchive";
+import EventsPodcast from "@/components/Events/EventsPodcast";
 
-// /events — the "Iraje Live" video, then the archive of past and upcoming events.
+// /events — hero with status tiles, the featured "Live now" event with its
+// YouTube video, then the archive of past and upcoming events.
 export default function EventsPage() {
   return (
     <>
-      <EventsVideo />
+      <EventsHero />
+      <EventsFeatured />
       <EventsArchive />
+      <EventsPodcast />
     </>
   );
 }
