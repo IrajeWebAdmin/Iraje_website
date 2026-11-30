@@ -7,7 +7,7 @@ export default function Hero() {
       
       {/* Background Image */}
       <Image
-        src="/images/home/hh.png"
+        src="/images/home/hh.webp"
         alt="Iraje Identity Security Platform"
         fill
         priority
