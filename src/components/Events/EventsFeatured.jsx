@@ -60,22 +60,6 @@ export default function EventsFeatured() {
                 {f.description}
               </p>
 
-              <ul className="mt-5 space-y-3">
-                {f.people.map((p) => (
-                  <li key={p.name} className="flex items-center gap-3">
-                    <span
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-[10px] font-bold text-brand"
-                      aria-hidden
-                    >
-                      {p.initials}
-                    </span>
-                    <div>
-                      <p className="text-sm font-semibold leading-tight">{p.name}</p>
-                      <p className="text-xs text-white/75">{p.role}</p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
 
               <div className="mt-6 flex flex-wrap gap-3">
                 <Link

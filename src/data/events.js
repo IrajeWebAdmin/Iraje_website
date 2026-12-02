@@ -40,10 +40,6 @@ const events = {
     title: "Iraje at GISEC Global 2026, Dubai",
     description:
       "Privileged accounts are still the easiest way into a network. See how Iraje PAM vaults credentials, approves access just in time and records every session. Bring your toughest audit question to our stand.",
-    people: [
-      { initials: "KM", name: "Kaushal Mehta", role: "Senior Vice President, Iraje" },
-      { initials: "UAE", name: "Iraje UAE team", role: "Global Distribution Center, Dubai" },
-    ],
     primaryCta: { label: "Book a meeting", href: "/contact" },
     shareLabel: "Share",
   },
