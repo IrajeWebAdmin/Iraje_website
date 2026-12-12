@@ -14,9 +14,10 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 //
 // The Iraje designs (A4 landscape) differ slightly from course to course, and
 // get re-uploaded, so the layout is worked out from each design's own labels
-// (see designLayout): the name goes between "…presented to" and "On Completing",
-// the number after "Certificate ID :", the organisation after "Organization
-// Name :", and the date above "DATE". The design must leave those spaces EMPTY.
+// (see designLayout): the name goes on the rule between "…presented to" and
+// "On Completing", the number after "Certificate ID :", the organisation after
+// "Organization Name :", and the date after "Date :" (or, in the older designs,
+// above "DATE"). The design must leave those spaces EMPTY.
 const LABELS = {
   presented: "This certificate is proudly presented to",
   completing: "On Completing",
@@ -68,7 +69,9 @@ const DESIGN_LAYOUT = {
 
 // Measured on the five Iraje designs (CT100, PAM101, PAM201, EPM101, EPM201)
 // in Nov 2026, in points on the 595.5pt-high page: the rule the name sits on
-// is 137.6pt below the "…presented to" baseline in every design, the rule over
+// was 137.6pt below the "…presented to" baseline in every design (only a
+// fallback now: the designs re-uploaded on 11 Dec 2026 put it 98-139pt below,
+// so findLabels locates the rule itself), the rule over
 // "DATE" is 23.4pt above the "DATE" baseline, and the date's baseline sits
 // 2.5pt above its rule. The name gets the same 2.5pt, so both sit on their line.
 const PAGE_HEIGHT = 595.5;
@@ -240,7 +243,8 @@ async function designLayout(bytes) {
     console.error("[certificate] could not read the design's labels:", err);
     return DESIGN_LAYOUT;
   }
-  const { presented, completing, number, organization, date } = found;
+  const { presented, completing, number, organization, date, dateColon } =
+    found;
   if (!presented || !completing || !number || !organization || !date) {
     console.warn(
       "[certificate] design is missing a label; using the default layout",
@@ -249,14 +253,25 @@ async function designLayout(bytes) {
   }
 
   const gap = 0.008; // a small space after "Certificate ID :" and "Organization Name :"
+  // The name's rule: the widest thin line between the two labels.
+  const rule = found.rules
+    .filter((r) => r.y > completing.y && r.y < presented.y)
+    .sort((a, b) => b.x1 - b.x0 - (a.x1 - a.x0))[0];
   return {
-    // Sitting on the rule below it, like the date on its line.
-    name: {
-      ...DESIGN_LAYOUT.name,
-      x: (presented.x0 + presented.x1) / 2,
-      y: presented.y - NAME_RULE_BELOW_PRESENTED + ABOVE_RULE,
-      maxWidth: (presented.x1 - presented.x0) * 1.1,
-    },
+    // Sitting on the rule below "…presented to", like the date on its line.
+    name: rule
+      ? {
+          ...DESIGN_LAYOUT.name,
+          x: (rule.x0 + rule.x1) / 2,
+          y: rule.y + ABOVE_RULE,
+          maxWidth: (rule.x1 - rule.x0) * 0.95,
+        }
+      : {
+          ...DESIGN_LAYOUT.name,
+          x: (presented.x0 + presented.x1) / 2,
+          y: presented.y - NAME_RULE_BELOW_PRESENTED + ABOVE_RULE,
+          maxWidth: (presented.x1 - presented.x0) * 1.1,
+        },
     // On the same baseline as their labels.
     number: { ...DESIGN_LAYOUT.number, x: number.x1 + gap, y: number.y },
     organization: {
@@ -264,12 +279,15 @@ async function designLayout(bytes) {
       x: organization.x1 + gap,
       y: organization.y,
     },
-    // Just above the signature-style line that sits over "DATE".
-    issued: {
-      ...DESIGN_LAYOUT.issued,
-      x: (date.x0 + date.x1) / 2,
-      y: date.y + DATE_RULE_ABOVE_DATE + ABOVE_RULE,
-    },
+    // After "Date :" in the style of the other values; in the older designs,
+    // just above the signature-style line that sits over "DATE".
+    issued: dateColon
+      ? { ...DESIGN_LAYOUT.number, x: dateColon.x1 + gap, y: date.y }
+      : {
+          ...DESIGN_LAYOUT.issued,
+          x: (date.x0 + date.x1) / 2,
+          y: date.y + DATE_RULE_ABOVE_DATE + ABOVE_RULE,
+        },
   };
 }
 
@@ -309,6 +327,37 @@ async function findLabels(bytes) {
         };
       }
     }
+    // The newer designs write "Date" and ":" as separate pieces of text.
+    const date = found.date;
+    const colon =
+      date &&
+      items.find(
+        (i) =>
+          i.str?.trim() === ":" &&
+          Math.abs((i.transform[5] - bottom) / height - date.y) < 1 / height &&
+          (i.transform[4] - left) / width >= date.x1,
+      );
+    if (colon)
+      found.dateColon = {
+        x1: (colon.transform[4] + colon.width - left) / width,
+      };
+    // Thin horizontal lines over 200pt wide (pdf.js gives each path's bounding
+    // box as [minX, minY, maxX, maxY] in the page's own units; the Iraje designs
+    // draw them untransformed).
+    found.rules = [];
+    const ops = await pdfPage.getOperatorList();
+    ops.fnArray.forEach((fn, k) => {
+      if (fn !== pdfjs.OPS.constructPath) return;
+      const box = ops.argsArray[k]?.[2];
+      if (!box || box.length !== 4) return;
+      const [x0, y0, x1, y1] = box;
+      if (y1 - y0 < 3 && x1 - x0 > 200)
+        found.rules.push({
+          x0: (x0 - left) / width,
+          x1: (x1 - left) / width,
+          y: (y1 - bottom) / height,
+        });
+    });
     return found;
   } finally {
     await task.destroy(); // in pdf.js v6 only the loading task can be destroyed
