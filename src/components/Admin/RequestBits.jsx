@@ -24,13 +24,19 @@ export function InitialsAvatar({ name, className = "h-9 w-9 text-xs" }) {
   );
 }
 
-// Chip colour: CyberTantra in azure, 200-level courses in navy, the rest in
-// brand blue; anything unrecognised is plain ink.
+// Chip colour by product, so the tracks are easy to tell apart in a list:
+// CyberTantra in gold (dark text for contrast), PAM in deep navy, EPM in
+// brand blue, IAM in denim; anything unrecognised is plain ink.
+const PRODUCT_TONES = {
+  CT: "bg-gold text-ink",
+  PAM: "bg-navy text-white",
+  EPM: "bg-brand text-white",
+  IAM: "bg-denim text-white",
+};
+
 function chipTone(code) {
-  const m = /^([A-Z]+)(\d)/i.exec(String(code));
-  if (!m) return "bg-ink text-white";
-  if (m[1].toUpperCase() === "CT") return "bg-azure text-white";
-  return Number(m[2]) >= 2 ? "bg-navy text-white" : "bg-brand text-white";
+  const m = /^([A-Z]+)\d/i.exec(String(code));
+  return (m && PRODUCT_TONES[m[1].toUpperCase()]) || "bg-ink text-white";
 }
 
 /** The certifications field of a request ("PAM 101, EPM 201") as chips. */

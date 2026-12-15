@@ -66,13 +66,16 @@ const DESIGN_LAYOUT = {
   },
 };
 
-// Measured on the five Iraje designs (CT100, PAM101, PAM201, EPM101, EPM201)
-// in Nov 2026, in points on the 595.5pt-high page: the rule the name sits on
-// is 137.6pt below the "…presented to" baseline in every design, the rule over
-// "DATE" is 23.4pt above the "DATE" baseline, and the date's baseline sits
-// 2.5pt above its rule. The name gets the same 2.5pt, so both sit on their line.
+// The name sits on the dark rule drawn between "…presented to" and "On
+// Completing". Its height differs from design to design (the Dec 2026 uploads
+// put it 97-138pt below "…presented to"), so findNameRule looks for it in each
+// design. If it can't be found, the name goes 28pt above "On Completing", which
+// is where the rule sits in most designs (27-37pt).
+// Older designs put a "DATE" label under a line; the date goes 23.4pt above
+// that label. Newer ones have "Date :" with the date written after it.
+// Measured in points on the ~595pt-high page.
 const PAGE_HEIGHT = 595.5;
-const NAME_RULE_BELOW_PRESENTED = 137.6 / PAGE_HEIGHT;
+const RULE_ABOVE_COMPLETING = 28 / PAGE_HEIGHT;
 const DATE_RULE_ABOVE_DATE = 23.4 / PAGE_HEIGHT;
 const ABOVE_RULE = 2.5 / PAGE_HEIGHT;
 
@@ -240,7 +243,8 @@ async function designLayout(bytes) {
     console.error("[certificate] could not read the design's labels:", err);
     return DESIGN_LAYOUT;
   }
-  const { presented, completing, number, organization, date } = found;
+  const { presented, completing, number, organization, date, nameRule } =
+    found;
   if (!presented || !completing || !number || !organization || !date) {
     console.warn(
       "[certificate] design is missing a label; using the default layout",
@@ -250,13 +254,20 @@ async function designLayout(bytes) {
 
   const gap = 0.008; // a small space after "Certificate ID :" and "Organization Name :"
   return {
-    // Sitting on the rule below it, like the date on its line.
-    name: {
-      ...DESIGN_LAYOUT.name,
-      x: (presented.x0 + presented.x1) / 2,
-      y: presented.y - NAME_RULE_BELOW_PRESENTED + ABOVE_RULE,
-      maxWidth: (presented.x1 - presented.x0) * 1.1,
-    },
+    // Sitting on (and centred over) the rule drawn for it.
+    name: nameRule
+      ? {
+          ...DESIGN_LAYOUT.name,
+          x: (nameRule.x0 + nameRule.x1) / 2,
+          y: nameRule.y + ABOVE_RULE,
+          maxWidth: (nameRule.x1 - nameRule.x0) * 0.95,
+        }
+      : {
+          ...DESIGN_LAYOUT.name,
+          x: (presented.x0 + presented.x1) / 2,
+          y: completing.y + RULE_ABOVE_COMPLETING + ABOVE_RULE,
+          maxWidth: (presented.x1 - presented.x0) * 1.1,
+        },
     // On the same baseline as their labels.
     number: { ...DESIGN_LAYOUT.number, x: number.x1 + gap, y: number.y },
     organization: {
@@ -264,12 +275,15 @@ async function designLayout(bytes) {
       x: organization.x1 + gap,
       y: organization.y,
     },
-    // Just above the signature-style line that sits over "DATE".
-    issued: {
-      ...DESIGN_LAYOUT.issued,
-      x: (date.x0 + date.x1) / 2,
-      y: date.y + DATE_RULE_ABOVE_DATE + ABOVE_RULE,
-    },
+    // "Date :" — after the colon, styled like the ID and organisation.
+    // "DATE" — just above the signature-style line that sits over it.
+    issued: date.inline
+      ? { ...DESIGN_LAYOUT.number, x: date.x1 + gap, y: date.y }
+      : {
+          ...DESIGN_LAYOUT.issued,
+          x: (date.x0 + date.x1) / 2,
+          y: date.y + DATE_RULE_ABOVE_DATE + ABOVE_RULE,
+        },
   };
 }
 
@@ -307,12 +321,79 @@ async function findLabels(bytes) {
           x1: (x + item.width) / width,
           y: y / height,
         };
+        // "Date :" may be split into "Date" and a separate ":" on the same line.
+        const end = item.transform[4] + item.width;
+        const colon = items.find(
+          (i) =>
+            i.str?.trim() === ":" &&
+            Math.abs(i.transform[5] - item.transform[5]) < 1 &&
+            i.transform[4] >= end - 1 &&
+            i.transform[4] - end < 15,
+        );
+        if (colon || item.str.trim().endsWith(":")) {
+          found[key].inline = true;
+          if (colon)
+            found[key].x1 = (colon.transform[4] + colon.width - left) / width;
+        }
+      }
+    }
+    if (found.presented && found.completing) {
+      try {
+        found.nameRule = await findNameRule(doc, pdfPage, found);
+      } catch (err) {
+        console.warn("[certificate] could not look for the name line:", err);
       }
     }
     return found;
   } finally {
     await task.destroy(); // in pdf.js v6 only the loading task can be destroyed
   }
+}
+
+/**
+ * Draw the page and look, between "…presented to" and "On Completing", for the
+ * top row of a long run of dark pixels: the line the name is written on.
+ * Returns its height and left/right ends as page fractions, or null.
+ */
+async function findNameRule(doc, pdfPage, { presented, completing }) {
+  const scale = 2;
+  const viewport = pdfPage.getViewport({ scale });
+  const { canvas, context } = doc.canvasFactory.create(
+    Math.ceil(viewport.width),
+    Math.ceil(viewport.height),
+  );
+  await pdfPage.render({ canvasContext: context, viewport, canvas }).promise;
+  const { width: w, height: h } = canvas;
+  const { data } = context.getImageData(0, 0, w, h);
+
+  // Rows are counted from the top; the label fractions from the bottom.
+  const top = Math.floor((1 - presented.y) * h) + 4;
+  const bottom = Math.ceil((1 - completing.y) * h) - 20;
+  let rule = null;
+  for (let y = top; y <= bottom; y++) {
+    let run = 0;
+    let longest = 0;
+    let start = 0;
+    let bestStart = 0;
+    for (let x = 0; x < w; x++) {
+      const k = (y * w + x) * 4;
+      if (data[k] < 90 && data[k + 1] < 90 && data[k + 2] < 90) {
+        if (!run) start = x;
+        run++;
+        if (run > longest) {
+          longest = run;
+          bestStart = start;
+        }
+      } else run = 0;
+    }
+    // At least 30% of the page wide, so lettering can't be mistaken for it.
+    if (longest > w * 0.3) {
+      rule = { y: 1 - y / h, x0: bestStart / w, x1: (bestStart + longest) / w };
+      break;
+    }
+  }
+  doc.canvasFactory.destroy({ canvas, context });
+  return rule;
 }
 
 function drawPlainDesign(page, bold) {
